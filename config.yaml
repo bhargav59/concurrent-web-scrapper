@@ -1,0 +1,51 @@
+# Default configuration for the web scraper
+# Override with CLI flags or use --config to specify a different file
+
+# Concurrency settings
+workers: 10
+rate_limit: 100ms
+timeout: 30s
+max_retries: 3
+
+# Output settings
+output_file: results.json
+output_format: json
+
+# Extraction rules using CSS selectors
+extractors:
+  - name: title
+    selector: title
+    multiple: false
+  
+  - name: meta_description
+    selector: meta[name=description]
+    attribute: content
+    multiple: false
+  
+  - name: h1_headings
+    selector: h1
+    multiple: true
+  
+  - name: h2_headings
+    selector: h2
+    multiple: true
+  
+  - name: links
+    selector: a[href]
+    attribute: href
+    multiple: true
+  
+  - name: images
+    selector: img[src]
+    attribute: src
+    multiple: true
+
+# Behavior options
+respect_robots: false
+verbose: false
+
+# User agent rotation
+user_agents:
+  - "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+  - "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+  - "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"

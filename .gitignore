@@ -1,0 +1,29 @@
+# Binaries
+webscraper
+*.exe
+
+# Output files
+results.json
+results.csv
+*.json
+*.csv
+!config.yaml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+*.test
+*.out
+
+# Temporary files
+tmp/
+temp/
