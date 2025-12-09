@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -27,6 +28,14 @@ var (
 	verbose       bool
 	timeout       int
 	maxRetries    int
+
+	// Crawl mode flags
+	crawlMode    bool
+	maxDepth     int
+	maxPages     int
+	downloadPDFs bool
+	downloadDir  string
+	urlFilter    string
 )
 
 func main() {
@@ -42,7 +51,9 @@ Features:
   - Error handling with exponential backoff retry
   - Optional robots.txt compliance
   - JSON and CSV export formats
-  - Detailed progress logging`,
+  - Detailed progress logging
+  - Crawl mode for recursive site scraping
+  - PDF and HTML content downloading`,
 		RunE: run,
 	}
 
@@ -57,6 +68,14 @@ Features:
 	rootCmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Enable verbose logging")
 	rootCmd.Flags().IntVar(&timeout, "timeout", 30, "HTTP request timeout in seconds")
 	rootCmd.Flags().IntVar(&maxRetries, "retries", 3, "Maximum number of retries per URL")
+
+	// Crawl mode flags
+	rootCmd.Flags().BoolVar(&crawlMode, "crawl", false, "Enable crawl mode for recursive site scraping")
+	rootCmd.Flags().IntVar(&maxDepth, "max-depth", 3, "Maximum crawl depth (crawl mode)")
+	rootCmd.Flags().IntVar(&maxPages, "max-pages", 500, "Maximum pages to crawl (crawl mode)")
+	rootCmd.Flags().BoolVar(&downloadPDFs, "download", false, "Download PDFs and save HTML (crawl mode)")
+	rootCmd.Flags().StringVarP(&downloadDir, "dir", "d", "downloads", "Download directory (crawl mode)")
+	rootCmd.Flags().StringVar(&urlFilter, "filter", "", "Only crawl URLs containing this string")
 
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
@@ -97,7 +116,7 @@ func run(cmd *cobra.Command, args []string) error {
 	cfg.RespectRobots = respectRobots
 	cfg.Verbose = verbose
 	if timeout > 0 {
-		cfg.Timeout = cfg.Timeout // Keep as Duration
+		cfg.Timeout = time.Duration(timeout) * time.Second
 	}
 	if maxRetries >= 0 {
 		cfg.MaxRetries = maxRetries
@@ -125,7 +144,7 @@ func run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no URLs provided. Use -u for single URL or -f for URL file")
 	}
 
-	log.Info("Loaded %d URLs to scrape", len(urls))
+	log.Info("Loaded %d URLs", len(urls))
 
 	// Create context with cancellation
 	ctx, cancel := context.WithCancel(context.Background())
@@ -140,11 +159,55 @@ func run(cmd *cobra.Command, args []string) error {
 		cancel()
 	}()
 
-	// Create and run scraper
-	s := scraper.New(cfg, log)
-	results, err := s.Run(ctx, urls)
-	if err != nil {
-		return fmt.Errorf("scraping failed: %w", err)
+	var results []*scraper.Result
+
+	if crawlMode {
+		// Crawl mode - recursive site scraping
+		log.Info("Starting crawl mode...")
+
+		crawler := scraper.NewCrawler(cfg, log, scraper.CrawlOptions{
+			MaxDepth:     maxDepth,
+			MaxPages:     maxPages,
+			DownloadPDFs: downloadPDFs,
+			DownloadDir:  downloadDir,
+			SameDomain:   true,
+			URLFilter:    urlFilter,
+		})
+
+		crawlResults, err := crawler.Crawl(ctx, urls[0])
+		if err != nil {
+			return fmt.Errorf("crawling failed: %w", err)
+		}
+
+		// Convert to parser.Result for export
+		for _, r := range crawlResults {
+			results = append(results, &scraper.Result{
+				URL:         r.URL,
+				Title:       r.Title,
+				StatusCode:  r.StatusCode,
+				ContentType: r.ContentType,
+				Data:        r.Data,
+				Error:       r.Error,
+			})
+		}
+	} else {
+		// Normal mode - scrape list of URLs
+		s := scraper.New(cfg, log)
+		scraperResults, err := s.Run(ctx, urls)
+		if err != nil {
+			return fmt.Errorf("scraping failed: %w", err)
+		}
+
+		for _, r := range scraperResults {
+			results = append(results, &scraper.Result{
+				URL:         r.URL,
+				Title:       r.Title,
+				StatusCode:  r.StatusCode,
+				ContentType: r.ContentType,
+				Data:        r.Data,
+				Error:       r.Error,
+			})
+		}
 	}
 
 	// Export results
@@ -152,17 +215,22 @@ func run(cmd *cobra.Command, args []string) error {
 
 	if cfg.OutputFormat == "csv" {
 		exporter := export.NewCSVExporter()
-		if err := exporter.Export(results, cfg.OutputFile); err != nil {
+		if err := exporter.ExportResults(results, cfg.OutputFile); err != nil {
 			return fmt.Errorf("failed to export CSV: %w", err)
 		}
 	} else {
 		exporter := export.NewJSONExporter(true)
-		if err := exporter.Export(results, cfg.OutputFile); err != nil {
+		if err := exporter.ExportResults(results, cfg.OutputFile); err != nil {
 			return fmt.Errorf("failed to export JSON: %w", err)
 		}
 	}
 
 	log.Info("Results saved to %s", cfg.OutputFile)
 
+	if crawlMode && downloadPDFs {
+		log.Info("Downloaded content saved to %s/", downloadDir)
+	}
+
 	return nil
 }
+

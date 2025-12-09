@@ -33,6 +33,22 @@ func (e *JSONExporter) Export(results []*parser.Result, filename string) error {
 	return encoder.Encode(results)
 }
 
+// ExportResults writes any results to a JSON file (generic version)
+func (e *JSONExporter) ExportResults(results interface{}, filename string) error {
+	file, err := os.Create(filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	encoder := json.NewEncoder(file)
+	if e.Pretty {
+		encoder.SetIndent("", "  ")
+	}
+
+	return encoder.Encode(results)
+}
+
 // ExportToString returns results as a JSON string
 func (e *JSONExporter) ExportToString(results []*parser.Result) (string, error) {
 	var data []byte
